@@ -4,20 +4,27 @@ package com.backend_frameworks.minha_estante.controller;
 import com.backend_frameworks.minha_estante.dto.request.LivroRequest;
 import com.backend_frameworks.minha_estante.dto.response.LivroResponse;
 import com.backend_frameworks.minha_estante.enums.*;
+import com.backend_frameworks.minha_estante.exception.GlobalExceptionHandler;
+import com.backend_frameworks.minha_estante.repository.LivroRepository;
 import com.backend_frameworks.minha_estante.service.LivroService;
+import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -42,8 +49,12 @@ class LivroControllerTest {
 
     @BeforeEach
     void configurar() {
-        mockMvc = MockMvcBuilders
-                .standaloneSetup(livroController)
+        mockMvc = criarMockMvc(livroController);
+    }
+
+    private MockMvc criarMockMvc(LivroController controller) {
+        return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
 
@@ -273,7 +284,11 @@ class LivroControllerTest {
         mockMvc.perform(post("/livros")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erro").value("Dados inválidos"))
+                .andExpect(resultado -> assertThat(resultado.getResolvedException())
+                        .isInstanceOfSatisfying(MethodArgumentNotValidException.class,
+                                erro -> assertThat(erro.getFieldError("autor")).isNotNull()));
 
         verify(livroService, never())
                 .cadastrar(any(LivroRequest.class));
@@ -300,7 +315,11 @@ class LivroControllerTest {
         mockMvc.perform(post("/livros")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erro").value("Dados inválidos"))
+                .andExpect(resultado -> assertThat(resultado.getResolvedException())
+                        .isInstanceOfSatisfying(MethodArgumentNotValidException.class,
+                                erro -> assertThat(erro.getFieldError("paginas")).isNotNull()));
 
         verify(livroService, never())
                 .cadastrar(any(LivroRequest.class));
@@ -335,5 +354,62 @@ class LivroControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(livroService).excluir(livroId);
+    }
+
+    @Test
+    void deveRejeitarPaginaAtualAcimaDoTotalNoCadastro() throws Exception {
+        LivroRepository repository = mock(LivroRepository.class);
+        MockMvc mvcComServicoReal = criarMockMvc(new LivroController(new LivroService(repository)));
+
+        mvcComServicoReal.perform(post("/livros")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(criarJson().replace("150", "311")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erro")
+                        .value("A página atual deve estar entre zero e o total de páginas"));
+
+        verifyNoInteractions(repository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"genero", "tipoLeitura", "statusLeitura"})
+    void deveRejeitarFiltroComValorInvalido(String filtro) throws Exception {
+        mockMvc.perform(get("/livros").param(filtro, "INVALIDO"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(livroService);
+    }
+
+    @Test
+    void deveRejeitarUuidInvalidoNasOperacoesPorId() throws Exception {
+        mockMvc.perform(get("/livros/{id}", "invalido")).andExpect(status().isBadRequest());
+        mockMvc.perform(put("/livros/{id}", "invalido")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(criarJson()))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/livros/{id}", "invalido")).andExpect(status().isBadRequest());
+
+        verifyNoInteractions(livroService);
+    }
+
+    @Test
+    void deveRetornarNaoEncontradoNasOperacoesPorId() throws Exception {
+        when(livroService.buscarPorId(livroId))
+                .thenThrow(new EntityNotFoundException("Livro não encontrado"));
+        when(livroService.atualizar(eq(livroId), any(LivroRequest.class)))
+                .thenThrow(new EntityNotFoundException("Livro não encontrado"));
+        doThrow(new EntityNotFoundException("Livro não encontrado")).when(livroService).excluir(livroId);
+
+        mockMvc.perform(get("/livros/{id}", livroId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Livro não encontrado"));
+        mockMvc.perform(put("/livros/{id}", livroId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(criarJson()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Livro não encontrado"));
+        mockMvc.perform(delete("/livros/{id}", livroId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.erro").value("Livro não encontrado"));
     }
 }

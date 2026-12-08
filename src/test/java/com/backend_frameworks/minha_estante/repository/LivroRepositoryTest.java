@@ -14,8 +14,9 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.test.context.ContextConfiguration;
 
 import java.util.List;
+import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(
@@ -27,32 +28,30 @@ class LivroRepositoryTest {
     @Autowired
     private LivroRepository livroRepository;
 
+    private Livro correspondente;
+    private Livro comOutroTitulo;
+    private Livro comOutroAutor;
+    private Livro comOutroGenero;
+    private Livro comOutroTipo;
+    private Livro comOutroStatus;
+
     @BeforeEach
     void prepararDados() {
-
-        livroRepository.saveAllAndFlush(List.of(
-                criarLivro(
-                        "O Hobbit",
-                        "J.R.R. Tolkien",
-                        Genero.FANTASIA,
-                        TipoLeitura.FISICO,
-                        StatusLeitura.LENDO
-                ),
-                criarLivro(
-                        "A Sociedade do Anel",
-                        "J.R.R. Tolkien",
-                        Genero.FANTASIA,
-                        TipoLeitura.FISICO,
-                        StatusLeitura.LIDO
-                ),
-                criarLivro(
-                        "Livro de Teste",
-                        "Outro Autor",
-                        Genero.FANTASIA,
-                        TipoLeitura.FISICO,
-                        StatusLeitura.QUERO_LER
-                )
-        ));
+        // Cada livro de controle diverge em apenas um dos cinco filtros.
+        correspondente = criarLivro("O Hobbit", "J.R.R. Tolkien",
+                Genero.FANTASIA, TipoLeitura.FISICO, StatusLeitura.LENDO);
+        comOutroTitulo = criarLivro("A Sociedade do Anel", "J.R.R. Tolkien",
+                Genero.FANTASIA, TipoLeitura.FISICO, StatusLeitura.LENDO);
+        comOutroAutor = criarLivro("O Hobbit", "Outro Autor",
+                Genero.FANTASIA, TipoLeitura.FISICO, StatusLeitura.LENDO);
+        comOutroGenero = criarLivro("O Hobbit", "J.R.R. Tolkien",
+                Genero.AVENTURA, TipoLeitura.FISICO, StatusLeitura.LENDO);
+        comOutroTipo = criarLivro("O Hobbit", "J.R.R. Tolkien",
+                Genero.FANTASIA, TipoLeitura.EBOOK, StatusLeitura.LENDO);
+        comOutroStatus = criarLivro("O Hobbit", "J.R.R. Tolkien",
+                Genero.FANTASIA, TipoLeitura.FISICO, StatusLeitura.LIDO);
+        livroRepository.saveAllAndFlush(List.of(correspondente, comOutroTitulo, comOutroAutor,
+                comOutroGenero, comOutroTipo, comOutroStatus));
     }
 
     private Livro criarLivro(
@@ -77,16 +76,12 @@ class LivroRepositoryTest {
     @Test
     void deveListarTodosOsLivros() {
 
-        // Arrange
-        // Três livros cadastrados no BeforeEach.
-
-        // Act
         List<Livro> resultado = livroRepository.buscarComFiltros(
                 null, null, null, null, null
         );
 
-        // Assert
-        assertEquals(3, resultado.size());
+        verificarLivros(resultado, correspondente, comOutroTitulo, comOutroAutor,
+                comOutroGenero, comOutroTipo, comOutroStatus);
     }
 
     @Test
@@ -101,8 +96,7 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(1, resultado.size());
-        assertEquals("O Hobbit", resultado.get(0).getTitulo());
+        verificarLivros(resultado, correspondente, comOutroAutor, comOutroGenero, comOutroTipo, comOutroStatus);
     }
 
     @Test
@@ -117,10 +111,7 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(2, resultado.size());
-        assertTrue(resultado.stream().allMatch(
-                livro -> livro.getAutor().equals("J.R.R. Tolkien")
-        ));
+        verificarLivros(resultado, correspondente, comOutroTitulo, comOutroGenero, comOutroTipo, comOutroStatus);
     }
 
     @Test
@@ -135,10 +126,7 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(3, resultado.size());
-        assertTrue(resultado.stream().allMatch(
-                livro -> livro.getGenero() == Genero.FANTASIA
-        ));
+        verificarLivros(resultado, correspondente, comOutroTitulo, comOutroAutor, comOutroTipo, comOutroStatus);
     }
 
     @Test
@@ -153,10 +141,7 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(3, resultado.size());
-        assertTrue(resultado.stream().allMatch(
-                livro -> livro.getTipoLeitura() == TipoLeitura.FISICO
-        ));
+        verificarLivros(resultado, correspondente, comOutroTitulo, comOutroAutor, comOutroGenero, comOutroStatus);
     }
 
     @Test
@@ -171,9 +156,7 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(1, resultado.size());
-        assertEquals("A Sociedade do Anel",
-                resultado.get(0).getTitulo());
+        verificarLivros(resultado, comOutroStatus);
     }
 
     @Test
@@ -189,9 +172,16 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertEquals(1, resultado.size());
-        assertEquals("O Hobbit",
-                resultado.get(0).getTitulo());
+        verificarLivros(resultado, correspondente, comOutroTitulo, comOutroGenero, comOutroTipo);
+    }
+
+    @Test
+    void deveCombinarOsCincoFiltros() {
+        List<Livro> resultado = livroRepository.buscarComFiltros(
+                "hobbit", "tolkien", Genero.FANTASIA, TipoLeitura.FISICO, StatusLeitura.LENDO
+        );
+
+        verificarLivros(resultado, correspondente);
     }
 
     @Test
@@ -206,6 +196,11 @@ class LivroRepositoryTest {
         );
 
         // Assert
-        assertTrue(resultado.isEmpty());
+        assertThat(resultado).isEmpty();
+    }
+
+    private void verificarLivros(List<Livro> resultado, Livro... esperados) {
+        assertThat(resultado).extracting(Livro::getId)
+                .containsExactlyInAnyOrderElementsOf(Arrays.stream(esperados).map(Livro::getId).toList());
     }
 }
