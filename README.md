@@ -1,200 +1,235 @@
 # Minha Estante 📚
 
-API REST para gerenciar uma estante de livros, desenvolvida individualmente com **Java 21**, **Spring Boot 4.1.2** e **PostgreSQL 15**.
+Minha Estante é uma API REST para organizar uma coleção pessoal de livros e acompanhar o progresso de leitura. Permite cadastrar, consultar, atualizar e excluir livros, além de combinar filtros por título, autor, gênero, formato e status. O projeto foi desenvolvido individualmente para a atividade acadêmica das Aulas 10 e 11.
 
-O projeto foi utilizado na atividade **Trabalho Individual de Pesquisa e Aplicação — Aulas 10 e 11**, cujo objetivo é aplicar testes automatizados, empacotamento executável, configuração externa, Docker e observabilidade em uma API Spring Boot.
+## Tecnologias e arquitetura
 
-## Funcionalidades
-
-- Cadastrar livros.
-- Listar os livros cadastrados.
-- Buscar um livro pelo identificador (UUID).
-- Atualizar os dados de um livro.
-- Excluir um livro.
-- Filtrar a listagem por título, autor, gênero, tipo de leitura e status de leitura, inclusive combinando filtros.
-- Validar os dados recebidos e retornar erros HTTP apropriados.
-
-Cada livro possui **título, autor, número de páginas, página atual, gênero, tipo de leitura e status de leitura**, além do UUID.
-
-## Tecnologias
-
-- Java 21 e Spring Boot 4.1.2
-- Spring Web, Spring Data JPA e Bean Validation
-- PostgreSQL 15
-- Maven e Maven Wrapper
-- JUnit 5, Mockito e MockMvc
-- Testes de integração de repositório com PostgreSQL
-- Docker e Docker Compose
-- Spring Boot Actuator e logs com SLF4J
-- Lombok
-
-## Organização da aplicação
-
-A API utiliza separação em camadas:
+- Java 21, Spring Boot 4.1.2, Spring MVC, Spring Data JPA, Jakarta Bean Validation e Lombok.
+- PostgreSQL 15 no Docker Compose, Maven Wrapper e JAR executável.
+- Springdoc OpenAPI 3.2.1, Swagger UI, Spring Boot Actuator e logs com SLF4J e Logback.
+- JUnit Jupiter 6.0.3, Mockito, MockMvc e testes de integração com PostgreSQL.
 
 | Camada | Responsabilidade |
 | --- | --- |
-| **Controller** | Receber requisições HTTP e devolver as respostas da API. |
-| **Service** | Aplicar validações e regras de negócio. |
-| **Repository** | Realizar as operações de persistência no PostgreSQL. |
-| **Entity** | Representar os livros armazenados no banco. |
-| **DTOs** | Definir os dados de entrada e saída da API. |
-| **Tratamento de exceções** | Traduzir erros de validação e registros inexistentes para respostas HTTP. |
+| `controller` | Recebe requisições HTTP e retorna as respostas da API. |
+| `dto` e `enums` | Definem os campos de entrada e saída e seus valores enumerados. |
+| `service` | Aplica as regras de leitura e coordena as operações de persistência. |
+| `repository` | Acessa o PostgreSQL via Spring Data JPA e combina os filtros. |
+| `model` | Mapeia a entidade `Livro`, identificada por UUID. |
+| `exception` | Converte exceções de negócio e de validação em respostas HTTP. |
 
-## Pré-requisitos
+## Executar com Docker Compose (recomendado)
 
-- **Docker** com Docker Compose, para executar o banco e os containers.
-- **Java 21** para executar localmente o projeto ou o JAR.
-- Não é necessário instalar o Maven separadamente: o projeto utiliza o Maven Wrapper (`mvnw` / `mvnw.cmd`).
-- Um cliente HTTP, como **Postman**, para testar os endpoints.
+Use o PowerShell no Windows e execute os comandos na ordem indicada.
 
-> Para executar **apenas pelos containers Docker**, não é necessário instalar Java no sistema, desde que o JAR já tenha sido gerado. Para gerar o JAR localmente, é necessário o JDK.
+### 1. Preparar o ambiente e clonar o repositório
 
-## Configuração do banco de dados
+Instale o **JDK 21**, o **Git** e o **Docker Desktop** com Docker Compose. Abra o Docker Desktop e aguarde a inicialização. O Maven Wrapper baixa a distribuição do Maven quando necessário e resolve as dependências do projeto, então o primeiro build precisa de acesso aos repositórios Maven. Reserve as portas locais `5432` e `8080` para o PostgreSQL e a API.
 
-As credenciais não ficam gravadas no código-fonte. O arquivo `.env` é utilizado pelo Docker Compose e **não deve ser enviado ao GitHub**.
+```powershell
+java -version
+javac -version
+git --version
+docker compose version
+docker info --format '{{.ServerVersion}}'
 
-Crie um arquivo `.env` na raiz do projeto com valores próprios:
+git clone https://github.com/VictorManoelSts/Minha-Estante.git
+Set-Location .\Minha-Estante
+```
+
+### 2. Criar o arquivo .env
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+Salve o arquivo com os valores abaixo, substituindo os exemplos de usuário e senha por credenciais próprias. Use `minha_estante` como banco da aplicação neste tutorial.
 
 ```dotenv
 POSTGRES_DB=minha_estante
 POSTGRES_USER=seu_usuario
-POSTGRES_PASSWORD=sua_senha_segura
+POSTGRES_PASSWORD='substitua_por_uma_senha_propria'
 ```
 
-O `application.properties` recebe a conexão por variáveis de ambiente:
+As aspas simples no arquivo permitem que o Compose leia caracteres como `$` na senha sem interpolação. Digite a senha sem as aspas delimitadoras quando o PowerShell solicitar o valor. Mantenha o `.env` fora do Git, conforme a regra do `.gitignore`. Ao retomar um projeto já configurado, reutilize seu `.env`.
 
-```properties
-spring.datasource.url=${DB_URL}
-spring.datasource.username=${DB_USER}
-spring.datasource.password=${DB_PASSWORD}
+### 3. Subir o PostgreSQL e preparar o banco de testes
+
+```powershell
+docker compose up -d --wait postgres
+docker compose ps postgres
 ```
 
-Os arquivos `application-dev.properties` e `application-prod.properties` contêm as configurações específicas dos profiles `dev` e `prod`.
+Prossiga quando o serviço `postgres` estiver saudável. Use o mesmo usuário definido em `POSTGRES_USER`. O bloco abaixo consulta os bancos existentes e cria `minha_estante_test` somente quando necessário.
 
-**Atenção:** o `.env` é lido pelo Docker Compose para interpolar suas variáveis, mas não é carregado automaticamente pelo Spring Boot quando a API é iniciada diretamente pelo IntelliJ, Maven ou `java -jar`.
+```powershell
+$UsuarioPostgres = Read-Host 'Informe o valor de POSTGRES_USER'
+$BancoTesteExiste = docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $UsuarioPostgres -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'minha_estante_test'"
+if ($LASTEXITCODE -ne 0) { throw 'Falha ao consultar o PostgreSQL.' }
+if ($BancoTesteExiste -ne '1') {
+    docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U $UsuarioPostgres -d postgres -c 'CREATE DATABASE minha_estante_test'
+    if ($LASTEXITCODE -ne 0) { throw 'Falha ao criar minha_estante_test.' }
+}
+```
 
-## Executar com Docker Compose (recomendado)
+### 4. Configurar e rodar os testes
 
-O `docker-compose.yaml` configura dois serviços:
+No mesmo PowerShell, informe a senha definida em `POSTGRES_PASSWORD`.
 
-- **`postgres`**: banco PostgreSQL 15, com volume `postgres_data` para persistência.
-- **`api`**: aplicação Spring Boot, conectada ao banco pelo nome do serviço `postgres`, na rede interna do Compose.
+```powershell
+$env:TEST_DB_URL = 'jdbc:postgresql://localhost:5432/minha_estante_test'
+$env:TEST_DB_USER = $UsuarioPostgres
+$env:TEST_DB_PASSWORD = Read-Host 'Informe o valor de POSTGRES_PASSWORD'
 
-Na raiz do projeto, com o `.env` configurado:
+.\mvnw.cmd clean test
+```
 
-**1. Gere o JAR:**
+Prossiga após encontrar `BUILD SUCCESS` e conferir o resumo dos testes.
+
+### 5. Gerar o JAR e iniciar a API
 
 ```powershell
 .\mvnw.cmd clean package
+Get-Item .\target\minha-estante-0.0.1-SNAPSHOT.jar
 ```
 
-> O comando executa também os testes. Os testes de integração exigem um banco de testes PostgreSQL separado e as variáveis `TEST_DB_*` descritas abaixo. Caso ainda não tenha preparado esse banco, siga primeiro a seção **Testes automatizados**.
-
-**2. Construa e inicie os containers:**
+`clean` limpa os artefatos anteriores de `target`. `package` compila a aplicação, executa novamente os testes e gera o JAR executável. Depois de confirmar `BUILD SUCCESS`, construa a imagem e suba a API.
 
 ```powershell
-docker compose up --build -d
-```
-
-**3. Confira o estado dos serviços:**
-
-```powershell
+docker compose up --build -d api
 docker compose ps
-```
-
-**4. Acesse a API:**
-
-```http
-GET http://localhost:8080/livros
-```
-
-**5. Consulte os logs:**
-
-```powershell
 docker compose logs --tail=50 api
 ```
 
-**6. Pare os containers quando necessário:**
+O Dockerfile copia o JAR já gerado para uma imagem com Java 21 JRE e executa `java -jar app.jar`. O Compose aguarda o healthcheck do PostgreSQL antes de iniciar a API. Aguarde a mensagem de inicialização do Spring Boot nos logs antes de enviar requisições.
+
+### 6. Verificar a API e encerrar os serviços
 
 ```powershell
+(Invoke-WebRequest -UseBasicParsing 'http://localhost:8080/livros').Content
+(Invoke-RestMethod 'http://localhost:8080/actuator/health').status
+```
+
+Em um banco principal novo, a listagem deve retornar `[]` e a saúde deve retornar `UP`. Abra a [Swagger UI](http://localhost:8080/swagger-ui.html) para cadastrar um livro com o exemplo deste README e consultar o resultado.
+
+```powershell
+docker compose logs --tail=50 api
 docker compose down
 ```
 
-O comando acima **não remove o volume persistente**. Evite `docker compose down -v` se quiser preservar os dados cadastrados.
+`docker compose down` encerra os serviços e preserva o volume com os dados.
 
-> No Docker, a API acessa `jdbc:postgresql://postgres:5432/minha_estante` (considerando `POSTGRES_DB=minha_estante`). Dentro do container da API, `localhost` identifica o próprio container, não o PostgreSQL.
+## Executar localmente com Maven, IntelliJ ou JAR
 
-## Executar localmente sem Docker para a API
-
-É possível executar o PostgreSQL pelo Docker e a aplicação pelo Maven ou pelo JAR.
-
-**1.** Inicie o PostgreSQL, caso ainda não esteja em execução:
+Prepare o `.env` conforme o tutorial Docker. Se o container da API estiver ativo, execute `docker compose stop api` para liberar a porta `8080`. Inicie apenas o banco e configure o profile `dev`.
 
 ```powershell
-docker compose up -d postgres
-```
+docker compose up -d --wait postgres
+$env:DB_URL = 'jdbc:postgresql://localhost:5432/minha_estante'
+$env:DB_USER = Read-Host 'Informe o valor de POSTGRES_USER'
+$env:DB_PASSWORD = Read-Host 'Informe o valor de POSTGRES_PASSWORD'
+$env:SPRING_PROFILES_ACTIVE = 'dev'
 
-**2.** Configure as variáveis no PowerShell atual, usando as credenciais escolhidas para o banco:
-
-```powershell
-$env:DB_URL="jdbc:postgresql://localhost:5432/minha_estante"
-$env:DB_USER="seu_usuario"
-$env:DB_PASSWORD="sua_senha_segura"
-$env:SPRING_PROFILES_ACTIVE="dev"
-```
-
-**3.** Execute com Maven:
-
-```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-Ou, após gerar o pacote, execute sem a IDE:
+No **IntelliJ**, abra o projeto Maven, selecione o JDK 21 e crie ou edite a configuração **Run** da classe `MinhaEstanteApplication`. No campo **Environment variables**, adicione `DB_URL` com a URL local acima, `DB_USER` e `DB_PASSWORD` com as credenciais do seu `.env`, e `SPRING_PROFILES_ACTIVE=dev`. Execute a configuração. Em execução direta, defina essas variáveis explicitamente, pois o Spring Boot não carrega o `.env` do Compose.
+
+Com o JAR já empacotado, você também pode executá-lo com as mesmas variáveis no PowerShell.
 
 ```powershell
 java -jar .\target\minha-estante-0.0.1-SNAPSHOT.jar
 ```
 
-> Para usar a porta `8080` na execução local, pare antes o container `api` ou outra instância da aplicação que esteja utilizando essa porta.
+Em outro PowerShell, confira a API com `(Invoke-WebRequest -UseBasicParsing 'http://localhost:8080/livros').StatusCode`. O resultado esperado é `200`. Encerre a aplicação local com **Ctrl+C** ou pelo botão **Stop** do IntelliJ. Depois, use `docker compose down` para encerrar o PostgreSQL e preservar os dados.
 
-## Endpoints
+| Ambiente da API | Profile | URL JDBC para `POSTGRES_DB=minha_estante` |
+| --- | --- | --- |
+| Windows, via IntelliJ, Maven ou JAR | `dev` | `jdbc:postgresql://localhost:5432/minha_estante` |
+| Container da API | `prod`, definido no Compose | `jdbc:postgresql://postgres:5432/minha_estante` |
 
-URL base: `http://localhost:8080`
+Ambos os profiles usam `spring.jpa.hibernate.ddl-auto=update`. O profile `dev` exibe SQL e o `prod` mantém essa exibição desativada.
 
-| Método | Endpoint | Descrição | Resposta esperada no sucesso |
-| --- | --- | --- | --- |
-| `POST` | `/livros` | Cadastrar livro | `201 Created`* |
-| `GET` | `/livros` | Listar e filtrar livros | `200 OK` |
-| `GET` | `/livros/{id}` | Buscar livro pelo UUID | `200 OK` |
-| `PUT` | `/livros/{id}` | Atualizar livro | `200 OK` |
-| `DELETE` | `/livros/{id}` | Excluir livro | `204 No Content` |
-| `GET` | `/actuator/health` | Consultar saúde da aplicação | `200 OK`, quando saudável |
+## Testes automatizados
 
-\* O código de sucesso do `POST` deve ser conferido com a resposta efetiva do Controller; os demais códigos refletem o comportamento validado durante o desenvolvimento.
+| Tipo | O que verifica |
+| --- | --- |
+| Unitários com JUnit Jupiter 6.0.3 e Mockito | Regras de negócio do service com repositório simulado, tratamento de exceções e configuração do inicializador de testes. |
+| Camada web com MockMvc e service simulado | Requisições, validações, códigos HTTP e o contrato publicado em `/v3/api-docs`. |
+| Integração com PostgreSQL | Carregamento do contexto Spring e persistência e filtros no repositório. |
 
-### Exemplo de cadastro
+A suíte completa exige `TEST_DB_URL`, `TEST_DB_USER` e `TEST_DB_PASSWORD` no ambiente do processo. O `TestDatabaseInitializer` exige uma URL JDBC PostgreSQL terminada em `/minha_estante_test`, sem parâmetros, e configura a conexão e a atualização do esquema antes de carregar os contextos de integração. Use um banco dedicado à suíte. Para rodar os testes, basta configurar `TEST_DB_*`. O inicializador dá precedência a esses valores sobre a configuração comum e a suíte não precisa de `DB_*`.
 
-```http
-POST http://localhost:8080/livros
-Content-Type: application/json
-```
+Com o banco dedicado disponível e as variáveis configuradas conforme os passos 3 e 4, rode `.\mvnw.cmd clean test`. Para rodar somente os testes de persistência, use `.\mvnw.cmd "-Dtest=LivroRepositoryTest" test`.
+
+A última execução validada da suíte aprovou **46 testes**, sem falhas, erros ou testes ignorados. O total pode mudar à medida que o projeto evoluir. Ao rodar localmente, confira `BUILD SUCCESS` e o resumo `Tests run`, `Failures`, `Errors` e `Skipped`. Em caso de falha, consulte o primeiro erro relevante no console e os relatórios em `target/surefire-reports`.
+
+## API de livros
+
+A URL base é `http://localhost:8080`. Use o UUID devolvido no campo `id` ao cadastrar um livro para testar as rotas por ID.
+
+| Método | Endpoint | Operação | Sucesso | Erros previstos |
+| --- | --- | --- | --- | --- |
+| `POST` | `/livros` | Cadastra um livro e devolve o registro criado. | `201 Created` | `400` |
+| `GET` | `/livros` | Lista livros e aplica os filtros informados. | `200 OK`, com uma lista | `400` |
+| `GET` | `/livros/{id}` | Busca um livro pelo UUID. | `200 OK`, com o livro | `400`, `404` |
+| `PUT` | `/livros/{id}` | Atualiza os dados e devolve o registro atualizado. | `200 OK`, com o livro | `400`, `404` |
+| `DELETE` | `/livros/{id}` | Exclui um livro pelo UUID. | `204 No Content` | `400`, `404` |
+
+`400 Bad Request` indica, por exemplo, JSON inválido, dados que violam as regras abaixo, filtro de enum inválido ou UUID malformado. `404 Not Found` indica que um UUID válido não corresponde a um livro cadastrado.
+
+### Campos de cadastro e atualização
+
+| Campo | Obrigatório | Regra |
+| --- | --- | --- |
+| `titulo` | Sim | Texto não vazio, com até 256 caracteres. |
+| `autor` | Sim | Texto não vazio, com até 256 caracteres. |
+| `paginas` | Sim | Inteiro maior ou igual a 1. |
+| `genero` | Sim | Valor do enum `Genero`. |
+| `tipoLeitura` | Sim | Valor do enum `TipoLeitura`. |
+| `paginaAtual` | Opcional | Inteiro entre 0 e `paginas`, inclusive. Padrão `0`. |
+| `statusLeitura` | Opcional | Valor do enum `StatusLeitura`. Padrão `QUERO_LER`. |
+
+O **PUT** exige todos os campos obrigatórios. Se `paginaAtual` ou `statusLeitura` forem omitidos ou enviados como `null`, o campo é atualizado para seu valor padrão. Essa regra também se aplica ao cadastro.
+
+| Enum | Valores aceitos |
+| --- | --- |
+| `genero` | `FANTASIA`, `FICCAO_CIENTIFICA`, `ROMANCE`, `TERROR`, `SUSPENSE`, `MISTERIO`, `DISTOPIA`, `AVENTURA`, `DRAMA`, `DESENVOLVIMENTO_PESSOAL`, `AUTOAJUDA`, `LIVROS_TECNICOS`, `RELIGIOSO`, `OUTROS` |
+| `tipoLeitura` | `FISICO`, `EBOOK`, `AMBOS` |
+| `statusLeitura` | `LENDO`, `LIDO`, `QUERO_LER` |
+
+### Exemplos para Postman ou Swagger UI
+
+Envie o JSON com `Content-Type: application/json` em `POST /livros`. A resposta inclui os campos do livro e o `id` gerado.
 
 ```json
 {
   "titulo": "O Hobbit",
   "autor": "J. R. R. Tolkien",
   "paginas": 310,
-  "paginaAtual": 0,
   "genero": "FANTASIA",
-  "tipoLeitura": "FISICO",
-  "statusLeitura": "QUERO_LER"
+  "tipoLeitura": "FISICO"
 }
 ```
 
-Os campos de enumeração aceitam os valores definidos nos respectivos enums Java da aplicação.
+Para registrar o progresso, envie este JSON em `PUT /livros/{id}`, substituindo `{id}` pelo valor retornado.
 
-### Exemplos de filtros
+```json
+{
+  "titulo": "O Hobbit",
+  "autor": "J. R. R. Tolkien",
+  "paginas": 310,
+  "genero": "FANTASIA",
+  "tipoLeitura": "FISICO",
+  "paginaAtual": 42,
+  "statusLeitura": "LENDO"
+}
+```
+
+### Filtros
+
+Em `GET /livros`, os cinco filtros são opcionais e cumulativos. `titulo` e `autor` aceitam trechos sem distinção entre maiúsculas e minúsculas. `genero`, `tipoLeitura` e `statusLeitura` selecionam o valor exato do enum. Uma consulta sem correspondências retorna `[]`.
 
 ```http
 GET /livros?titulo=hobbit
@@ -204,182 +239,50 @@ GET /livros?tipoLeitura=FISICO&statusLeitura=LENDO
 GET /livros?titulo=hobbit&genero=FANTASIA
 ```
 
-Os filtros de título e autor são parciais e não diferenciam letras maiúsculas de minúsculas. Os filtros por enum usam os nomes das constantes definidas no projeto.
+## Swagger e Actuator
 
-### Erros tratados
+Os endereços abaixo estão disponíveis com a API em execução nos profiles `dev` e `prod`.
 
-- **`400 Bad Request`** para dados inválidos ou regras de validação não atendidas.
-- **`404 Not Found`** quando o livro solicitado não existe.
-
-## Testes automatizados — Aula 10
-
-O projeto possui testes automatizados para diferentes responsabilidades:
-
-| Tipo | Ferramentas | O que verifica |
+| Recurso | Endereço | Uso |
 | --- | --- | --- |
-| **Service** | JUnit 5 + Mockito | Regras de negócio, cenários de sucesso e erro, sem acessar o banco real. |
-| **Controller** | JUnit 5 + MockMvc | Endpoints HTTP, códigos de resposta, entradas inválidas e integração da camada web com o Service simulado. |
-| **Tratamento de exceções** | JUnit 5 | Respostas HTTP para erros esperados. |
-| **Repository** | Spring Data JPA + PostgreSQL real | Persistência e filtros combináveis no banco. |
+| Swagger UI | [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) | Explorar os endpoints e executar requisições pelo navegador com **Try it out**. |
+| OpenAPI JSON | [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs) | Consultar a especificação gerada, incluindo parâmetros, esquemas e respostas. |
+| Actuator | [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health) | Verificar o estado de saúde da aplicação. |
 
-Nos testes unitários, `@Mock` simula o Repository, enquanto `@InjectMocks` injeta os mocks na classe testada. `when(...).thenReturn(...)` define um comportamento simulado; as asserções verificam resultados; `verify(...)` verifica interações; e `assertThrows(...)` verifica exceções esperadas.
+O Actuator expõe `health` via HTTP. O status `UP` indica que as verificações de saúde configuradas passaram. A correção das regras de negócio deve ser verificada pelos testes e pela execução das operações da API.
 
-Os testes seguem a organização **Arrange, Act, Assert**:
+## Docker, persistência e logs
 
-1. **Arrange:** preparar dados, dependências e comportamento dos mocks.
-2. **Act:** executar a operação que está sendo testada.
-3. **Assert:** verificar o resultado e, quando necessário, a interação com as dependências.
+Uma **imagem** é o pacote usado para criar um **container**, que é uma instância dessa imagem. O Dockerfile prepara a imagem da API com o JAR executável. O `.dockerignore` limita o contexto de build ao Dockerfile e ao JAR esperado em `target`. Com o JAR pronto, use `docker build -t minha-estante-api .` caso precise gerar apenas a imagem.
 
-### Banco separado para testes de integração
+O Docker Compose configura os serviços `api` e `postgres`, suas credenciais, rede e volume. A API alcança o banco pelo hostname `postgres` na rede interna do Compose. No Windows, o Compose publica a API em `127.0.0.1:8080` e o PostgreSQL em `127.0.0.1:5432`.
 
-Os testes do `LivroRepositoryTest` utilizam um banco PostgreSQL de testes, independente do banco principal.
+O volume `postgres_data` guarda os arquivos do PostgreSQL entre recriações dos containers. Use `docker compose ps` para verificar os serviços, `docker compose logs --tail=50 api` para consultar os registros ou adicione `-f` para acompanhá-los. A API usa SLF4J com Logback para registrar eventos como cadastro, atualização e solicitação de exclusão com o UUID do livro.
 
-Com o container do PostgreSQL em execução, crie o banco **uma única vez** (ajuste o nome de usuário se necessário):
+Use `docker compose down` para encerrar os serviços. Evite **`docker compose down -v`**, pois ele remove o volume e apaga os bancos armazenados nele. Alterar `POSTGRES_PASSWORD` no `.env` não muda a senha de um usuário em um volume já inicializado. Reutilize a credencial original ou atualize a senha no PostgreSQL com uma conta autorizada e sincronize o `.env` e as variáveis usadas pela aplicação e pelos testes.
 
-```powershell
-docker exec -it postgres-minha-estante psql -U seu_usuario -d minha_estante
-```
+## Resolução de problemas
 
-No terminal `psql`:
-
-```sql
-CREATE DATABASE minha_estante_test;
-```
-
-Configure no PowerShell:
-
-```powershell
-$env:TEST_DB_URL="jdbc:postgresql://localhost:5432/minha_estante_test"
-$env:TEST_DB_USER="seu_usuario"
-$env:TEST_DB_PASSWORD="sua_senha_segura"
-```
-
-Execute todos os testes:
-
-```powershell
-.\mvnw.cmd test
-```
-
-Ou apenas os testes de persistência:
-
-```powershell
-.\mvnw.cmd -Dtest=LivroRepositoryTest test
-```
-
-**Resultado registrado no desenvolvimento:** 35 testes executados com sucesso, sem falhas ou erros. Esse número corresponde à execução registrada durante a atividade e pode mudar com novas alterações no código.
-
-> Testes automatizados ajudam a identificar regressões, mas um alto percentual de cobertura não garante, sozinho, a ausência de erros.
-
-## Build e JAR executável — Aula 11
-
-O **build** transforma o código-fonte e seus recursos em um artefato executável. Com o Maven Wrapper:
-
-```powershell
-.\mvnw.cmd clean package
-```
-
-- `clean` remove os artefatos anteriores do diretório `target`.
-- `package` compila, executa os testes aplicáveis e empacota a aplicação.
-- O resultado é o JAR `target/minha-estante-0.0.1-SNAPSHOT.jar`.
-
-O JAR pode ser iniciado pelo Java, sem IntelliJ:
-
-```powershell
-java -jar .\target\minha-estante-0.0.1-SNAPSHOT.jar
-```
-
-Para essa execução, o Java 21 deve estar disponível, assim como as variáveis de ambiente da conexão com o banco.
-
-## Dockerfile e imagem Docker
-
-O projeto utiliza um Dockerfile com Java 21:
-
-```dockerfile
-FROM eclipse-temurin:21-jre
-
-WORKDIR /app
-
-COPY target/minha-estante-0.0.1-SNAPSHOT.jar app.jar
-
-EXPOSE 8080
-
-ENTRYPOINT ["java", "-jar", "app.jar"]
-```
-
-- **`FROM`:** escolhe a imagem-base com Java 21.
-- **`WORKDIR`:** define o diretório de trabalho do container.
-- **`COPY`:** coloca o JAR gerado dentro da imagem.
-- **`EXPOSE`:** documenta a porta utilizada pela aplicação.
-- **`ENTRYPOINT`:** define o comando executado ao iniciar o container.
-
-Para construir somente a imagem:
-
-```powershell
-docker build -t minha-estante-api .
-```
-
-**Imagem** é o pacote utilizado para criar containers; **container** é uma instância dessa imagem em execução. O Docker Compose organiza a execução conjunta da API e do banco.
-
-## Logs e observabilidade
-
-A API utiliza logs com **SLF4J** para registrar operações relevantes, como cadastro, atualização e solicitação de exclusão de livros, identificadas pelo UUID.
-
-Consulte os logs no Docker:
-
-```powershell
-docker compose logs --tail=50 api
-```
-
-Os registros ajudam no acompanhamento da aplicação e na investigação de falhas. **Senhas, tokens e outras informações sensíveis não devem ser registrados em logs.**
-
-### Spring Boot Actuator
-
-O projeto inclui o Actuator para expor o endpoint de saúde:
-
-```http
-GET http://localhost:8080/actuator/health
-```
-
-Exemplo de resposta obtida durante os testes:
-
-```json
-{
-  "groups": ["liveness", "readiness"],
-  "status": "UP"
-}
-```
-
-`UP` indica que as verificações de saúde configuradas passaram; isso **não significa** que todas as regras de negócio tenham sido testadas. A exposição dos endpoints do Actuator deve ser limitada ao necessário.
-
-## Cuidados e limitações
-
-- O projeto é uma **API acadêmica de nível intermediário**, sem autenticação, microsserviços ou deploy em nuvem.
-- O `.env` deve permanecer fora do Git; o `.gitignore` contém uma regra para ignorá-lo.
-- Nunca inclua senhas reais no README, no Dockerfile ou nos commits.
-- O profile de desenvolvimento utiliza `spring.jpa.hibernate.ddl-auto=update`. Na configuração acadêmica do Docker, o banco também pode ser inicializado com `update`; em produção real, recomenda-se controlar alterações do esquema com migrações.
-- O volume Docker preserva os dados entre recriações comuns de containers, mas não substitui backups.
+| Sintoma | Verificação ou solução |
+| --- | --- |
+| Docker Desktop desligado ou falha ao conectar ao daemon | Abra o Docker Desktop, aguarde a inicialização e confirme com `docker info`. Se `docker` não for reconhecido, confirme a instalação e reabra o PowerShell. |
+| Porta 8080 ou 5432 ocupada | Use `Get-NetTCPConnection -State Listen -LocalPort 8080,5432` para identificar a porta e o processo em `OwningProcess`. Encerre a instância conflitante se for seguro, ou use `docker compose stop api` ao mudar para execução local. |
+| Banco de testes inexistente | Execute o passo 3 e confira se `TEST_DB_URL` termina com `/minha_estante_test`. |
+| Falha de autenticação no PostgreSQL | Compare o usuário, o banco e a senha com as credenciais do volume em uso. Se o volume já existia, confira a senha original antes de recriar os containers. |
+| Variáveis de ambiente ausentes | Confira se o `.env` está na raiz para o Compose, se `DB_*` está na configuração da API local e se `TEST_DB_*` está no mesmo PowerShell que executa o Maven. |
+| Falha nos testes de integração Maven | Confirme que o Postgres está saudável, teste a porta com `Test-NetConnection localhost -Port 5432` e consulte o primeiro erro em `target/surefire-reports`. Verifique o banco de testes e as três variáveis antes de repetir `.\mvnw.cmd clean test`. |
+| JAR inexistente ou desatualizado | Confira o caminho e a data com `Get-Item .\target\minha-estante-0.0.1-SNAPSHOT.jar`, rode `.\mvnw.cmd clean package` e depois `docker compose up --build -d api`. |
+| Swagger indisponível após alterações | Consulte `/v3/api-docs` e os logs de inicialização. Reinicie a API local ou gere o JAR e reconstrua a imagem para carregar o código atualizado. Depois, recarregue `/swagger-ui.html`. |
+| Actuator retorna `DOWN` | Verifique `docker compose ps` e `docker compose logs --tail=50 api postgres`. Confira a conexão e as credenciais e consulte novamente o endpoint após corrigir a causa. |
 
 ## Evidências e relatório acadêmico
 
-Esta documentação descreve como executar e testar o projeto. **A pesquisa conceitual, as respostas às questões das Aulas 10 e 11 e o estudo de caso são entregues em relatório separado**, conforme as orientações da atividade.
-
-As evidências registradas durante o desenvolvimento incluem:
-
-- Saída do Maven mostrando os testes aprovados.
-- Execução do JAR sem IntelliJ e requisição no Postman.
-- API e PostgreSQL em execução pelo Docker Compose.
-- Requisições CRUD e filtros no Postman.
-- Endpoint `/actuator/health` retornando `UP`.
-- Logs do Docker mostrando cadastro e exclusão de livros.
+A pesquisa conceitual e o estudo de caso das Aulas 10 e 11 são apresentados em relatório separado. As etapas anteriores registraram a execução da suíte, do JAR e do Docker Compose, além de requisições CRUD, filtros, logs e a verificação de saúde.
 
 ## Referências
 
-- **Spring — Spring Boot Reference Documentation.** <https://docs.spring.io/spring-boot/reference/>. Acesso em: 23 nov. 2026.
-- **JUnit Team — JUnit User Guide.** <https://docs.junit.org/>. Acesso em: 23 nov. 2026.
-- **Mockito — Mockito Documentation.** <https://site.mockito.org/>. Acesso em: 23 nov. 2026.
-- **Apache Software Foundation — Maven Introduction to the Build Lifecycle.** <https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html>. Acesso em: 23 nov. 2026.
-- **Docker Inc. — Docker Docs.** <https://docs.docker.com/>. Acesso em: 23 nov. 2026.
-
----
-
-**Atividade individual — Aulas 10 e 11 | Minha Estante**
+- [Documentação do Spring Boot](https://docs.spring.io/spring-boot/reference/)
+- [Guia do JUnit](https://docs.junit.org/)
+- [Documentação do Mockito](https://site.mockito.org/)
+- [Ciclo de vida do Maven](https://maven.apache.org/guides/introduction/introduction-to-the-lifecycle.html)
+- [Documentação do Docker](https://docs.docker.com/)
