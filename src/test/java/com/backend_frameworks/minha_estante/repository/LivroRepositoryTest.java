@@ -1,6 +1,7 @@
 
 package com.backend_frameworks.minha_estante.repository;
 
+import com.backend_frameworks.minha_estante.TestDatabaseInitializer;
 import com.backend_frameworks.minha_estante.enums.Genero;
 import com.backend_frameworks.minha_estante.enums.StatusLeitura;
 import com.backend_frameworks.minha_estante.enums.TipoLeitura;
@@ -10,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.ContextConfiguration;
 
 import java.util.List;
 
@@ -20,12 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureTestDatabase(
         replace = AutoConfigureTestDatabase.Replace.NONE
 )
-@TestPropertySource(properties = {
-        "spring.datasource.url=${TEST_DB_URL}",
-        "spring.datasource.username=${TEST_DB_USER}",
-        "spring.datasource.password=${TEST_DB_PASSWORD}",
-        "spring.jpa.hibernate.ddl-auto=update"
-})
+@ContextConfiguration(initializers = TestDatabaseInitializer.class)
 class LivroRepositoryTest {
 
     @Autowired
